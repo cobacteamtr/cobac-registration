@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import path from 'path';
 
 export default async function handler(req, res) {
     // Only allow POST requests
@@ -26,10 +27,9 @@ export default async function handler(req, res) {
         const auth = new google.auth.GoogleAuth({
             credentials: process.env.GOOGLE_CREDENTIALS_JSON ?
                 JSON.parse(process.env.GOOGLE_CREDENTIALS_JSON) : undefined,
-
-            scopes: [
-                'https://www.googleapis.com/auth/spreadsheets'
-            ]
+            keyFile: process.env.GOOGLE_CREDENTIALS_JSON ?
+                undefined : path.join(process.cwd(), 'credentials.json'),
+            scopes: ['https://www.googleapis.com/auth/spreadsheets']
         });
 
         const client = await auth.getClient();
@@ -59,45 +59,27 @@ export default async function handler(req, res) {
             ]
         ];
 
-        // Find the next available row
-        const existingData =
-            await googleSheets.spreadsheets.values.get({
-                spreadsheetId,
-                range: 'Sheet1!A:A'
-            });
-
-        const rows = existingData.data.values || [];
-
-
-        const nextRow = Math.max(rows.length + 1, 2);
-
-        console.log(`Next available row: ${nextRow}`);
-
-        // Write the new registration
-        const response =
-            await googleSheets.spreadsheets.values.update({
-                spreadsheetId,
-                range: `Sheet1!A${nextRow}:K${nextRow}`,
-                valueInputOption: 'USER_ENTERED',
-
-                requestBody: {
-                    values
-                }
-            });
+        const response = await googleSheets.spreadsheets.values.append({
+            spreadsheetId,
+            range: 'Sheet1!A1:K',
+            valueInputOption: 'USER_ENTERED',
+            insertDataOption: 'INSERT_ROWS',
+            requestBody: { values }
+        });
 
         // Log Google Sheets response
         console.log('Google Sheets update response:', {
-            updatedRange: response.data.updatedRange,
-            updatedRows: response.data.updatedRows,
-            updatedColumns: response.data.updatedColumns,
-            updatedCells: response.data.updatedCells
+            updatedRange: response.data.updates.updatedRange,
+            updatedRows: response.data.updates.updatedRows,
+            updatedColumns: response.data.updates.updatedColumns,
+            updatedCells: response.data.updates.updatedCells
         });
 
         // Success response
         return res.status(200).json({
             success: true,
             message: 'Record securely logged to sheet.',
-            row: nextRow
+            updatedRange: response.data.updates.updatedRange
         });
 
     } catch (error) {

@@ -69,51 +69,21 @@ async function appendRecordToSheet(formData) {
     ];
 
 
-    // Find existing rows
-
-    const existingData =
-        await googleSheets.spreadsheets.values.get({
-            spreadsheetId,
-            range: 'Sheet1!A:A'
-        });
-
-    const rows = existingData.data.values || [];
-
-
-    // Calculate next row
-
-
-
-    const nextRow = Math.max(rows.length + 1, 2);
-
-    console.log(
-        `Writing registration to Sheet1 row ${nextRow}`
-    );
-
-
-    // Write registration
-
-    const response =
-        await googleSheets.spreadsheets.values.update({
-            spreadsheetId,
-
-            range: `Sheet1!A${nextRow}:K${nextRow}`,
-
-            valueInputOption: 'USER_ENTERED',
-
-            requestBody: {
-                values
-            }
-        });
-
+    const response = await googleSheets.spreadsheets.values.append({
+        spreadsheetId,
+        range: 'Sheet1!A1:K',
+        valueInputOption: 'USER_ENTERED',
+        insertDataOption: 'INSERT_ROWS',
+        requestBody: { values }
+    });
 
     // Log response
 
     console.log('Google Sheets update response:', {
-        updatedRange: response.data.updatedRange,
-        updatedRows: response.data.updatedRows,
-        updatedColumns: response.data.updatedColumns,
-        updatedCells: response.data.updatedCells
+        updatedRange: response.data.updates.updatedRange,
+        updatedRows: response.data.updates.updatedRows,
+        updatedColumns: response.data.updates.updatedColumns,
+        updatedCells: response.data.updates.updatedCells
     });
 
     return response;
@@ -156,7 +126,7 @@ app.post('/api/submit-form', async(req, res) => {
 
             message: 'Record securely logged to sheet.',
 
-            updatedRange: response.data.updatedRange
+            updatedRange: response.data.updates.updatedRange
 
         });
 

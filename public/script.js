@@ -208,7 +208,12 @@ function cobacForm() {
     return {
         currentStep: 1,
         submitted: false,
+        isSubmitting: false,
         kvkkAccepted: false,
+        consentModalOpen: false,
+        consentModalType: null,
+        consentApprovalUnlocked: false,
+        previousBodyOverflow: '',
 
         // Internationalization
         currentLang: safeStorage.getItem('cobac_lang') || 'en',
@@ -222,6 +227,13 @@ function cobacForm() {
 
         isOpen: false,
         searchQuery: '',
+
+        get consentDocument() {
+            const language = this.currentLang === 'tr' ? 'tr' : 'en';
+            return this.consentModalType ?
+                window.LEGAL_DOCUMENTS[language][this.consentModalType] :
+                null;
+        },
 
         get filteredCountries() {
             const query = this.searchQuery.trim().toLowerCase();
@@ -266,6 +278,102 @@ function cobacForm() {
         switchLanguage(lang) {
             this.currentLang = lang;
             safeStorage.setItem('cobac_lang', lang);
+        },
+
+        handleConsentInteraction(type) {
+            const isChecked = type === 'privacy' ?
+                this.kvkkAccepted :
+                this.formData.photoConsent;
+
+            if (!isChecked) {
+                this.openConsentModal(type);
+                return;
+            }
+
+            if (type === 'privacy') {
+                this.kvkkAccepted = false;
+            } else {
+                this.formData.photoConsent = false;
+            }
+            this.consentApprovalUnlocked = false;
+
+            this.$nextTick(() => {
+                const checkboxId = type === 'privacy' ? 'privacyConsent' : 'explicitConsent';
+                document.getElementById(checkboxId).checked = false;
+            });
+        },
+
+        openConsentModal(type) {
+            this.consentModalType = type;
+            this.consentApprovalUnlocked = false;
+            this.previousBodyOverflow = document.body.style.overflow;
+            document.body.style.overflow = 'hidden';
+            this.consentModalOpen = true;
+
+            this.$nextTick(() => {
+                this.$refs.consentText.scrollTop = 0;
+                this.$refs.consentClose.focus();
+            });
+        },
+
+        checkConsentScroll(event) {
+            const element = event.target;
+            if (element.scrollTop + element.clientHeight >= element.scrollHeight - 10) {
+                this.consentApprovalUnlocked = true;
+            }
+        },
+
+        scrollConsentToBottom() {
+            this.$refs.consentText.scrollTo({
+                top: this.$refs.consentText.scrollHeight,
+                behavior: 'smooth'
+            });
+        },
+
+        closeConsentModal() {
+            if (!this.consentModalOpen) return;
+
+            const consentType = this.consentModalType;
+            this.consentModalOpen = false;
+            this.consentModalType = null;
+            this.consentApprovalUnlocked = false;
+            document.body.style.overflow = this.previousBodyOverflow;
+
+            this.$nextTick(() => {
+                const checkboxId = consentType === 'privacy' ? 'privacyConsent' : 'explicitConsent';
+                document.getElementById(checkboxId).focus();
+            });
+        },
+
+        approveConsent() {
+            if (!this.consentApprovalUnlocked || !this.consentModalType) return;
+
+            if (this.consentModalType === 'privacy') {
+                this.kvkkAccepted = true;
+            } else {
+                this.formData.photoConsent = true;
+            }
+
+            this.closeConsentModal();
+        },
+
+        trapConsentFocus(event) {
+            const focusableElements = Array.from(
+                this.$refs.consentDialog.querySelectorAll(
+                    'button:not([disabled]), [tabindex="0"]'
+                )
+            );
+            if (!focusableElements.length) return;
+
+            const firstElement = focusableElements[0];
+            const lastElement = focusableElements[focusableElements.length - 1];
+            if (event.shiftKey && document.activeElement === firstElement) {
+                event.preventDefault();
+                lastElement.focus();
+            } else if (!event.shiftKey && document.activeElement === lastElement) {
+                event.preventDefault();
+                firstElement.focus();
+            }
         },
 
         t(key) {
@@ -397,11 +505,14 @@ function cobacForm() {
         },
 
         async submitForm() {
+            if (this.isSubmitting) return;
+
             if (!this.kvkkAccepted) {
                 alert("Please accept the terms of membership & privacy policy.");
                 return;
             }
 
+            this.isSubmitting = true;
             const cleanedData = sanitizeFormData(this.formData);
 
             const payload = {
@@ -410,12 +521,11 @@ function cobacForm() {
             };
 
             try {
-                let endpoint = '/api/submit-form';
-                if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-                    endpoint = 'http://localhost:3327/api/submit-form';
-                } else {
-                    endpoint = '/api/submit-form';
-                }
+                const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+                const apiOrigin = isLocal ?
+                    `${window.location.protocol}//${window.location.hostname}:3327` :
+                    '';
+                const endpoint = `${apiOrigin}/api/submit-form`;
                 const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
@@ -426,15 +536,18 @@ function cobacForm() {
 
                 const result = await response.json();
 
-                if (result.success) {
-                    this.submitted = true;
-                    safeStorage.removeItem('cobac_form_draft_red');
-                } else {
+                if (!response.ok || !result.success) {
                     alert("Submission failed: " + (result.error || "Please try again."));
+                    return;
                 }
+
+                this.submitted = true;
+                safeStorage.removeItem('cobac_form_draft_red');
             } catch (error) {
                 console.error("Network or server connection error:", error);
                 alert("Could not reach the server. Please ensure your backend service is running.");
+            } finally {
+                this.isSubmitting = false;
             }
         },
 
@@ -457,6 +570,7 @@ function cobacForm() {
             this.searchQuery = '';
             this.currentStep = 1;
             this.submitted = false;
+            this.isSubmitting = false;
             this.kvkkAccepted = false;
             safeStorage.removeItem('cobac_form_draft_red');
         }
